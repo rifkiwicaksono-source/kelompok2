@@ -13,6 +13,7 @@ class TelemetryController extends Controller
         return response()->json([
             'success' => true,
             'data' => Telemetry::latest()->limit(100)->get(),
+            'total' => Telemetry::count(),
         ]);
     }
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\DeviceCommandController;
 use App\Http\Controllers\Api\TelemetryController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -18,3 +19,4 @@ Route::get('/health', function () {
 
 Route::get('/telemetry', [TelemetryController::class, 'index']);
 Route::post('/telemetry', [TelemetryController::class, 'store']);
+Route::get('/device/{deviceId}/command', [DeviceCommandController::class, 'poll']);

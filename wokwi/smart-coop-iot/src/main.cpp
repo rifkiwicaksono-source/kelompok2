@@ -14,6 +14,9 @@ const char* WIFI_PASSWORD = "";
 const char* API_URL =
     "http://host.wokwi.internal:8000/api/telemetry";
 
+const char* COMMAND_URL =
+    "http://host.wokwi.internal:8000/api/device/ESP32-KANDANG-001/command";
+
 const char* DEVICE_ID = "ESP32-KANDANG-001";
 
 // PIN CONFIGURATION
@@ -80,6 +83,7 @@ const unsigned long SERIAL_INTERVAL = 2000;
 
 const unsigned long WIFI_RECONNECT_INTERVAL = 10000;
 const unsigned long API_INTERVAL = 10000;
+const unsigned long COMMAND_POLL_INTERVAL = 2000;
 
 const unsigned long LONG_PRESS_DURATION = 800;
 
@@ -121,6 +125,7 @@ unsigned long lastLCDUpdate = 0;
 unsigned long lastSerialPrint = 0;
 unsigned long lastWiFiReconnect = 0;
 unsigned long lastAPIRequest = 0;
+unsigned long lastCommandPoll = 0;
 
 // BUTTON STATE
 bool buttonWasPressed = false;
@@ -744,6 +749,47 @@ void sendTelemetry() {
     http.end();
 }
 
+// POLL DASHBOARD SENSOR COMMANDS
+void pollSensorCommand() {
+
+    if (WiFi.status() != WL_CONNECTED) {
+        return;
+    }
+
+    HTTPClient http;
+
+    http.begin(COMMAND_URL);
+
+    int httpResponseCode = http.GET();
+
+    if (httpResponseCode == HTTP_CODE_OK) {
+
+        String response = http.getString();
+
+        if (response.indexOf("\"command\":\"trigger_sensor\"") >= 0) {
+
+            Serial.println("Dashboard requested a sensor reading.");
+
+            readDHTSensor();
+            updateGasStatus();
+
+            lastSensorRead = millis();
+            lastGasSample = millis();
+
+            controlTemperature();
+            updateActuators();
+            sendTelemetry();
+        }
+
+    } else {
+
+        Serial.print("Command poll HTTP Error: ");
+        Serial.println(httpResponseCode);
+    }
+
+    http.end();
+}
+
 // SETUP
 void setup() {
 
@@ -839,6 +885,7 @@ void setup() {
     lastLCDUpdate = millis();
     lastSerialPrint = millis();
     lastAPIRequest = millis();
+    lastCommandPoll = millis();
 
     Serial.println();
     Serial.println("System initialization completed.");
@@ -920,5 +967,16 @@ void loop() {
         lastAPIRequest = currentMillis;
 
         sendTelemetry();
+    }
+
+    // 11. Check for a dashboard-triggered sensor reading.
+    if (
+        currentMillis - lastCommandPoll >=
+        COMMAND_POLL_INTERVAL
+    ) {
+
+        lastCommandPoll = currentMillis;
+
+        pollSensorCommand();
     }
 }

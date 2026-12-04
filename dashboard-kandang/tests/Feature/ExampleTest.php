@@ -17,7 +17,66 @@ class ExampleTest extends TestCase
     {
         $response = $this->get('/');
 
-        $response->assertStatus(200);
+        $response->assertStatus(200)
+            ->assertSee('Belum ada data');
+    }
+
+    public function test_dashboard_shows_good_condition_for_ideal_readings(): void
+    {
+        Telemetry::create([
+            'device_id' => 'coop-1',
+            'temperature' => 25,
+            'humidity' => 60,
+        ]);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Baik')
+            ->assertSee('Suhu dan kelembapan berada dalam rentang ideal.');
+    }
+
+    public function test_dashboard_shows_caution_for_readings_outside_ideal_range(): void
+    {
+        Telemetry::create([
+            'device_id' => 'coop-1',
+            'temperature' => 31,
+            'humidity' => 65,
+        ]);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Hati-hati')
+            ->assertSee('di luar rentang ideal');
+    }
+
+    public function test_dashboard_shows_danger_for_readings_outside_safe_limits(): void
+    {
+        Telemetry::create([
+            'device_id' => 'coop-1',
+            'temperature' => 35,
+            'humidity' => 60,
+        ]);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Bahaya')
+            ->assertSee('di luar batas aman');
+    }
+
+    public function test_dashboard_does_not_grade_stale_telemetry(): void
+    {
+        $telemetry = Telemetry::create([
+            'device_id' => 'coop-1',
+            'temperature' => 25,
+            'humidity' => 60,
+        ]);
+        $telemetry->created_at = now()->subSeconds(91);
+        $telemetry->save();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Data tidak terbaru')
+            ->assertSee('Kondisi kandang saat ini belum dapat dipastikan.');
     }
 
     public function test_telemetry_can_be_retrieved_with_get(): void
@@ -31,6 +90,7 @@ class ExampleTest extends TestCase
         $this->getJson('/api/telemetry')
             ->assertOk()
             ->assertJsonPath('success', true)
+            ->assertJsonPath('total', 1)
             ->assertJsonPath('data.0.id', $telemetry->id)
             ->assertJsonPath('data.0.device_id', 'coop-1');
     }
@@ -45,5 +105,20 @@ class ExampleTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.device_id', 'coop-1');
+    }
+
+    public function test_dashboard_can_queue_a_sensor_read_for_the_device(): void
+    {
+        $this->postJson('/sensor/trigger')
+            ->assertAccepted()
+            ->assertJsonPath('success', true);
+
+        $this->getJson('/api/device/ESP32-KANDANG-001/command')
+            ->assertOk()
+            ->assertJsonPath('command', 'trigger_sensor');
+
+        $this->getJson('/api/device/ESP32-KANDANG-001/command')
+            ->assertOk()
+            ->assertJsonPath('command', null);
     }
 }

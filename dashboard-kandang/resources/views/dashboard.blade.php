@@ -12,8 +12,6 @@
 <body class="bg-slate-50 text-slate-800 antialiased">
 
     @php
-        $isOnline = $latestTelemetry && $latestTelemetry->created_at->gt(now()->subSeconds(90));
-
         $labels = $history->map(fn($item) => $item->created_at->format('H:i:s'));
         $temperatures = $history->pluck('temperature');
         $humidities = $history->pluck('humidity');
@@ -58,8 +56,9 @@
                 <p class="text-sm font-semibold">IoT Device</p>
                 <p class="text-xs text-slate-400 mt-1">ESP32 Development Board</p>
                 <div class="flex items-center gap-2 mt-4 text-sm">
-                    <span class="w-2 h-2 rounded-full {{ $isOnline ? 'bg-emerald-400' : 'bg-red-400' }}"></span>
-                    {{ $isOnline ? 'Device Online' : 'Device Offline' }}
+                    <span id="sidebar-device-dot"
+                        class="w-2 h-2 rounded-full {{ $isOnline ? 'bg-emerald-400' : 'bg-red-400' }}"></span>
+                    <span id="sidebar-device-status">{{ $isOnline ? 'Device Online' : 'Device Offline' }}</span>
                 </div>
             </div>
         </aside>
@@ -88,21 +87,76 @@
                 class="bg-white border border-slate-200 rounded-2xl p-5 mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
                 <div>
                     <p class="text-sm text-slate-500">Device Connection</p>
-                    <h3 class="text-lg font-bold mt-1">
+                    <h3 id="device-connection-heading" class="text-lg font-bold mt-1">
                         {{ $isOnline ? 'Perangkat Terhubung' : 'Perangkat Tidak Terhubung' }}
                     </h3>
                     <p class="text-sm text-slate-500 mt-1">
                         Terakhir menerima data:
-                        {{ $latestTelemetry?->created_at?->format('d M Y, H:i:s') ?? 'Belum ada data' }}
+                        <span id="latest-received-at">
+                            {{ $latestTelemetry?->created_at?->format('d M Y, H:i:s') ?? 'Belum ada data' }}
+                        </span>
                     </p>
                 </div>
 
-                <span
-                    class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold w-fit
-                {{ $isOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700' }}">
-                    <span class="w-2 h-2 rounded-full {{ $isOnline ? 'bg-emerald-500' : 'bg-red-500' }}"></span>
-                    {{ $isOnline ? 'ONLINE' : 'OFFLINE' }}
-                </span>
+                <div class="flex flex-col sm:items-end gap-3">
+                    <span
+                        id="device-connection-badge"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold w-fit
+                    {{ $isOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700' }}">
+                        <span id="device-connection-dot"
+                            class="w-2 h-2 rounded-full {{ $isOnline ? 'bg-emerald-500' : 'bg-red-500' }}"></span>
+                        <span id="device-connection-label">{{ $isOnline ? 'ONLINE' : 'OFFLINE' }}</span>
+                    </span>
+                    <form id="sensor-trigger-form" action="{{ route('dashboard.sensor.trigger') }}" method="POST">
+                        @csrf
+                        <button type="submit" id="sensor-trigger-button"
+                            class="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60">
+                            Baca Sensor Sekarang
+                        </button>
+                    </form>
+                    <p id="sensor-trigger-status" class="text-xs text-slate-500 sm:text-right" role="status"
+                        aria-live="polite">{{ session('status') }}</p>
+                </div>
+            </section>
+
+            <!-- Coop Condition -->
+            <section id="condition-card"
+                @class([
+                    'mb-6 rounded-2xl border p-5 shadow-sm',
+                    'border-emerald-200 bg-emerald-50' => $condition['level'] === 'good',
+                    'border-amber-200 bg-amber-50' => $condition['level'] === 'caution',
+                    'border-red-200 bg-red-50' => $condition['level'] === 'danger',
+                    'border-slate-200 bg-white' => $condition['level'] === 'unknown',
+                ])>
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <p class="text-sm font-medium text-slate-600">Kondisi Kandang</p>
+                        <h3 id="condition-label" class="mt-1 text-xl font-bold"
+                            @class([
+                                'text-emerald-700' => $condition['level'] === 'good',
+                                'text-amber-700' => $condition['level'] === 'caution',
+                                'text-red-700' => $condition['level'] === 'danger',
+                                'text-slate-600' => $condition['level'] === 'unknown',
+                            ])>
+                            {{ $condition['label'] }}
+                        </h3>
+                        <p id="condition-description" class="mt-1 text-sm text-slate-600">{{ $condition['description'] }}</p>
+                    </div>
+                    <span id="condition-badge"
+                        @class([
+                            'w-fit rounded-full px-4 py-2 text-sm font-semibold',
+                            'bg-emerald-100 text-emerald-800' => $condition['level'] === 'good',
+                            'bg-amber-100 text-amber-800' => $condition['level'] === 'caution',
+                            'bg-red-100 text-red-800' => $condition['level'] === 'danger',
+                            'bg-slate-100 text-slate-700' => $condition['level'] === 'unknown',
+                        ])>
+                        {{ $condition['label'] }}
+                    </span>
+                </div>
+                <p class="mt-4 border-t border-slate-200/70 pt-3 text-xs text-slate-500">
+                    Baik: 20–30°C dan 50–70% RH · Hati-hati: 18–&lt;20 atau &gt;30–34°C / 40–&lt;50 atau &gt;70–80% RH ·
+                    Bahaya: di luar batas tersebut
+                </p>
             </section>
 
             <!-- Summary Cards -->
@@ -115,7 +169,7 @@
                             class="w-10 h-10 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center text-xl">♨</span>
                     </div>
                     <h3 class="text-3xl font-bold mt-4">
-                        {{ $latestTelemetry ? number_format($latestTelemetry->temperature, 1) : '--' }}
+                        <span id="temperature-value">{{ $latestTelemetry ? number_format($latestTelemetry->temperature, 1) : '--' }}</span>
                         <span class="text-base text-slate-400">°C</span>
                     </h3>
                     <p class="text-xs text-slate-400 mt-2">Suhu lingkungan kandang</p>
@@ -128,7 +182,7 @@
                             class="w-10 h-10 rounded-xl bg-blue-50 text-blue-500 flex items-center justify-center text-xl">◉</span>
                     </div>
                     <h3 class="text-3xl font-bold mt-4">
-                        {{ $latestTelemetry ? number_format($latestTelemetry->humidity, 1) : '--' }}
+                        <span id="humidity-value">{{ $latestTelemetry ? number_format($latestTelemetry->humidity, 1) : '--' }}</span>
                         <span class="text-base text-slate-400">%</span>
                     </h3>
                     <p class="text-xs text-slate-400 mt-2">Kelembapan lingkungan</p>
@@ -140,7 +194,7 @@
                         <span
                             class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl">⌁</span>
                     </div>
-                    <h3 class="text-2xl font-bold mt-4 {{ $isOnline ? 'text-emerald-600' : 'text-red-500' }}">
+                    <h3 id="device-status-value" class="text-2xl font-bold mt-4 {{ $isOnline ? 'text-emerald-600' : 'text-red-500' }}">
                         {{ $isOnline ? 'Online' : 'Offline' }}
                     </h3>
                     <p class="text-xs text-slate-400 mt-2">Status berdasarkan data terakhir</p>
@@ -152,7 +206,7 @@
                         <span
                             class="w-10 h-10 rounded-xl bg-violet-50 text-violet-500 flex items-center justify-center text-xl">▤</span>
                     </div>
-                    <h3 class="text-3xl font-bold mt-4">
+                    <h3 id="total-records" class="text-3xl font-bold mt-4">
                         {{ number_format($totalTelemetry) }}
                     </h3>
                     <p class="text-xs text-slate-400 mt-2">Data tersimpan di database</p>
@@ -167,7 +221,7 @@
                         <h3 class="font-bold text-lg">Sensor Analytics</h3>
                         <p class="text-sm text-slate-500">Riwayat perubahan suhu dan kelembapan</p>
                     </div>
-                    <span class="text-xs text-slate-400">20 data terakhir</span>
+                    <span class="text-xs text-slate-400">20 data terakhir · pembaruan otomatis</span>
                 </div>
 
                 <div class="h-72">
@@ -194,7 +248,8 @@
                             </tr>
                         </thead>
 
-                        <tbody class="divide-y divide-slate-100">
+                        <tbody id="telemetry-history-body" data-current-page="{{ $history->currentPage() }}"
+                            class="divide-y divide-slate-100">
                             @forelse($history as $index => $item)
                                 <tr class="hover:bg-slate-50">
                                     <td class="px-6 py-4 text-slate-400">
@@ -240,12 +295,45 @@
     </div>
 
     <script>
+        const sensorTriggerForm = document.getElementById('sensor-trigger-form');
+        const sensorTriggerButton = document.getElementById('sensor-trigger-button');
+        const sensorTriggerStatus = document.getElementById('sensor-trigger-status');
+
+        sensorTriggerForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            sensorTriggerButton.disabled = true;
+            sensorTriggerStatus.textContent = 'Mengirim perintah ke perangkat...';
+
+            try {
+                const response = await fetch(sensorTriggerForm.action, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': sensorTriggerForm.querySelector('input[name="_token"]').value
+                    }
+                });
+                const result = await response.json();
+
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'Perintah gagal dikirim.');
+                }
+
+                sensorTriggerStatus.textContent =
+                    `${result.message} Pastikan simulasi Wokwi aktif.`;
+                refreshDashboardTelemetry();
+            } catch (error) {
+                sensorTriggerStatus.textContent = error.message || 'Perintah gagal dikirim.';
+            } finally {
+                sensorTriggerButton.disabled = false;
+            }
+        });
+
         const labels = @json($chartHistory->map(fn($item) => $item->created_at->format('H:i:s')));
 
         const temperatures = @json($chartHistory->pluck('temperature'));
         const humidities = @json($chartHistory->pluck('humidity'));
 
-        new Chart(document.getElementById('telemetryChart'), {
+        const telemetryChart = new Chart(document.getElementById('telemetryChart'), {
             type: 'line',
             data: {
                 labels: labels,
@@ -306,6 +394,255 @@
                 }
             }
         });
+
+        const conditionStyles = {
+            good: {
+                card: 'border-emerald-200 bg-emerald-50',
+                label: 'text-emerald-700',
+                badge: 'bg-emerald-100 text-emerald-800'
+            },
+            caution: {
+                card: 'border-amber-200 bg-amber-50',
+                label: 'text-amber-700',
+                badge: 'bg-amber-100 text-amber-800'
+            },
+            danger: {
+                card: 'border-red-200 bg-red-50',
+                label: 'text-red-700',
+                badge: 'bg-red-100 text-red-800'
+            },
+            unknown: {
+                card: 'border-slate-200 bg-white',
+                label: 'text-slate-600',
+                badge: 'bg-slate-100 text-slate-700'
+            }
+        };
+
+        const dashboardElements = {
+            sidebarDot: document.getElementById('sidebar-device-dot'),
+            sidebarStatus: document.getElementById('sidebar-device-status'),
+            connectionHeading: document.getElementById('device-connection-heading'),
+            connectionBadge: document.getElementById('device-connection-badge'),
+            connectionDot: document.getElementById('device-connection-dot'),
+            connectionLabel: document.getElementById('device-connection-label'),
+            latestReceivedAt: document.getElementById('latest-received-at'),
+            conditionCard: document.getElementById('condition-card'),
+            conditionLabel: document.getElementById('condition-label'),
+            conditionDescription: document.getElementById('condition-description'),
+            conditionBadge: document.getElementById('condition-badge'),
+            temperature: document.getElementById('temperature-value'),
+            humidity: document.getElementById('humidity-value'),
+            deviceStatus: document.getElementById('device-status-value'),
+            totalRecords: document.getElementById('total-records'),
+            historyBody: document.getElementById('telemetry-history-body')
+        };
+
+        function formatTimestamp(timestamp) {
+            const date = new Date(timestamp);
+
+            return Number.isNaN(date.getTime())
+                ? 'Belum ada data'
+                : new Intl.DateTimeFormat('id-ID', {
+                    dateStyle: 'medium',
+                    timeStyle: 'medium'
+                }).format(date);
+        }
+
+        function evaluateCondition(telemetry) {
+            if (!telemetry) {
+                return {
+                    online: false,
+                    level: 'unknown',
+                    label: 'Belum ada data',
+                    description: 'Belum ada data sensor untuk menilai kondisi kandang.'
+                };
+            }
+
+            const timestamp = Date.parse(telemetry.created_at);
+            const isOnline = Number.isFinite(timestamp) && Date.now() - timestamp <= 90000;
+
+            if (!isOnline) {
+                return {
+                    online: false,
+                    level: 'unknown',
+                    label: 'Data tidak terbaru',
+                    description: 'Data terakhir lebih dari 90 detik. Kondisi kandang saat ini belum dapat dipastikan.'
+                };
+            }
+
+            const temperature = Number(telemetry.temperature);
+            const humidity = Number(telemetry.humidity);
+
+            if (!Number.isFinite(temperature) || !Number.isFinite(humidity)) {
+                return {
+                    online: false,
+                    level: 'unknown',
+                    label: 'Data tidak valid',
+                    description: 'Pembacaan sensor tidak dapat digunakan untuk menilai kondisi kandang.'
+                };
+            }
+
+            if (temperature < 18 || temperature > 34 || humidity < 40 || humidity > 80) {
+                return {
+                    online: true,
+                    level: 'danger',
+                    label: 'Bahaya',
+                    description: 'Suhu atau kelembapan berada di luar batas aman. Segera periksa kondisi kandang.'
+                };
+            }
+
+            if (temperature < 20 || temperature > 30 || humidity < 50 || humidity > 70) {
+                return {
+                    online: true,
+                    level: 'caution',
+                    label: 'Hati-hati',
+                    description: 'Suhu atau kelembapan di luar rentang ideal. Pantau kondisi kandang.'
+                };
+            }
+
+            return {
+                online: true,
+                level: 'good',
+                label: 'Baik',
+                description: 'Suhu dan kelembapan berada dalam rentang ideal.'
+            };
+        }
+
+        function updateCondition(condition) {
+            const styles = conditionStyles[condition.level] || conditionStyles.unknown;
+
+            dashboardElements.conditionCard.className =
+                `mb-6 rounded-2xl border p-5 shadow-sm ${styles.card}`;
+            dashboardElements.conditionLabel.className = `mt-1 text-xl font-bold ${styles.label}`;
+            dashboardElements.conditionBadge.className =
+                `w-fit rounded-full px-4 py-2 text-sm font-semibold ${styles.badge}`;
+            dashboardElements.conditionLabel.textContent = condition.label;
+            dashboardElements.conditionBadge.textContent = condition.label;
+            dashboardElements.conditionDescription.textContent = condition.description;
+        }
+
+        function updateConnection(isOnline, timestamp) {
+            dashboardElements.sidebarDot.className =
+                `w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-red-400'}`;
+            dashboardElements.sidebarStatus.textContent =
+                isOnline ? 'Device Online' : 'Device Offline';
+            dashboardElements.connectionHeading.textContent =
+                isOnline ? 'Perangkat Terhubung' : 'Perangkat Tidak Terhubung';
+            dashboardElements.connectionBadge.className =
+                `inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold w-fit ${
+                    isOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                }`;
+            dashboardElements.connectionDot.className =
+                `w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-red-500'}`;
+            dashboardElements.connectionLabel.textContent = isOnline ? 'ONLINE' : 'OFFLINE';
+            dashboardElements.deviceStatus.className =
+                `text-2xl font-bold mt-4 ${isOnline ? 'text-emerald-600' : 'text-red-500'}`;
+            dashboardElements.deviceStatus.textContent = isOnline ? 'Online' : 'Offline';
+
+            if (timestamp) {
+                dashboardElements.latestReceivedAt.textContent = formatTimestamp(timestamp);
+            } else if (!dashboardElements.latestReceivedAt.textContent.trim()) {
+                dashboardElements.latestReceivedAt.textContent = 'Belum ada data';
+            }
+        }
+
+        function updateHistory(records) {
+            if (dashboardElements.historyBody.dataset.currentPage !== '1') {
+                return;
+            }
+
+            dashboardElements.historyBody.replaceChildren();
+
+            if (records.length === 0) {
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 5;
+                cell.className = 'px-6 py-8 text-center text-slate-400';
+                cell.textContent = 'Belum ada data telemetry.';
+                row.appendChild(cell);
+                dashboardElements.historyBody.appendChild(row);
+                return;
+            }
+
+            records.slice(0, 10).forEach((item, index) => {
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-slate-50';
+
+                [
+                    [String(index + 1), 'px-6 py-4 text-slate-400'],
+                    [item.device_id, 'px-6 py-4 font-medium'],
+                    [`${Number(item.temperature).toFixed(1)} °C`, 'px-6 py-4'],
+                    [`${Number(item.humidity).toFixed(1)} %`, 'px-6 py-4'],
+                    [formatTimestamp(item.created_at), 'px-6 py-4 text-slate-500']
+                ].forEach(([value, className]) => {
+                    const cell = document.createElement('td');
+                    cell.className = className;
+                    cell.textContent = value;
+                    row.appendChild(cell);
+                });
+
+                dashboardElements.historyBody.appendChild(row);
+            });
+        }
+
+        let isRefreshing = false;
+
+        async function refreshDashboardTelemetry() {
+            if (isRefreshing) {
+                return;
+            }
+
+            isRefreshing = true;
+
+            try {
+                const response = await fetch('/api/telemetry', {
+                    headers: { 'Accept': 'application/json' },
+                    cache: 'no-store'
+                });
+                const result = await response.json();
+
+                if (!response.ok || !result.success || !Array.isArray(result.data)) {
+                    throw new Error('API telemetry memberikan respons yang tidak valid.');
+                }
+
+                const latest = result.data[0] || null;
+                const condition = evaluateCondition(latest);
+
+                dashboardElements.totalRecords.textContent =
+                    new Intl.NumberFormat('id-ID').format(result.total ?? result.data.length);
+                dashboardElements.temperature.textContent =
+                    latest ? Number(latest.temperature).toFixed(1) : '--';
+                dashboardElements.humidity.textContent =
+                    latest ? Number(latest.humidity).toFixed(1) : '--';
+
+                updateConnection(condition.online, latest?.created_at);
+                updateCondition(condition);
+                updateHistory(result.data);
+
+                const chartData = result.data.slice(0, 20).reverse();
+                telemetryChart.data.labels = chartData.map((item) =>
+                    new Date(item.created_at).toLocaleTimeString('id-ID')
+                );
+                telemetryChart.data.datasets[0].data =
+                    chartData.map((item) => Number(item.temperature));
+                telemetryChart.data.datasets[1].data =
+                    chartData.map((item) => Number(item.humidity));
+                telemetryChart.update('none');
+            } catch (error) {
+                console.error('Gagal memperbarui telemetry dashboard:', error);
+                updateConnection(false, null);
+                updateCondition({
+                    level: 'unknown',
+                    label: 'Koneksi terputus',
+                    description: 'Dashboard tidak dapat mengambil data sensor dari API.'
+                });
+            } finally {
+                isRefreshing = false;
+            }
+        }
+
+        refreshDashboardTelemetry();
+        window.setInterval(refreshDashboardTelemetry, 5000);
     </script>
 
 </body>
