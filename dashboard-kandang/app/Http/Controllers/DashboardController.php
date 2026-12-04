@@ -13,20 +13,37 @@ class DashboardController extends Controller
     public function index()
     {
         $latestTelemetry = Telemetry::latest()->first();
-        $isOnline = $latestTelemetry
+        $sensorStates = [
+            'temperature' => (bool) Cache::get('sensor-enabled:temperature', true),
+            'gas' => (bool) Cache::get('sensor-enabled:gas', true),
+        ];
+        $lastSeen = Cache::get('device-last-seen:'.self::DEVICE_ID);
+        $isOnline = ($lastSeen !== null && now()->timestamp - (int) $lastSeen <= 90)
+            || ($latestTelemetry && $latestTelemetry->created_at->gt(now()->subSeconds(90)));
+        $telemetryIsFresh = $latestTelemetry
             && $latestTelemetry->created_at->gt(now()->subSeconds(90));
 
         $totalTelemetry = Telemetry::count();
 
         $condition = [
             'level' => 'unknown',
-            'label' => $latestTelemetry ? 'Data tidak terbaru' : 'Belum ada data',
-            'description' => $latestTelemetry
-                ? 'Data terakhir lebih dari 90 detik. Kondisi kandang saat ini belum dapat dipastikan.'
-                : 'Belum ada data sensor untuk menilai kondisi kandang.',
+            'label' => 'Belum ada data',
+            'description' => 'Belum ada data sensor untuk menilai kondisi kandang.',
         ];
 
-        if ($isOnline) {
+        if (! $sensorStates['temperature']) {
+            $condition = [
+                'level' => 'unknown',
+                'label' => 'Sensor suhu nonaktif',
+                'description' => 'Aktifkan sensor suhu untuk menilai kondisi kandang.',
+            ];
+        } elseif ($latestTelemetry && ! $telemetryIsFresh) {
+            $condition = [
+                'level' => 'unknown',
+                'label' => 'Data tidak terbaru',
+                'description' => 'Data terakhir lebih dari 90 detik. Kondisi kandang saat ini belum dapat dipastikan.',
+            ];
+        } elseif ($latestTelemetry && $telemetryIsFresh) {
             $temperature = (float) $latestTelemetry->temperature;
             $humidity = (float) $latestTelemetry->humidity;
 
@@ -49,6 +66,12 @@ class DashboardController extends Controller
                     'description' => 'Suhu dan kelembapan berada dalam rentang ideal.',
                 ];
             }
+        } elseif ($latestTelemetry) {
+            $condition = [
+                'level' => 'unknown',
+                'label' => 'Data tidak terbaru',
+                'description' => 'Data terakhir lebih dari 90 detik. Kondisi kandang saat ini belum dapat dipastikan.',
+            ];
         }
 
         $history = Telemetry::latest()
@@ -63,6 +86,7 @@ class DashboardController extends Controller
         return view('dashboard', compact(
             'latestTelemetry',
             'isOnline',
+            'sensorStates',
             'condition',
             'totalTelemetry',
             'history',
@@ -86,5 +110,24 @@ class DashboardController extends Controller
         }
 
         return back()->with('status', 'Perintah membaca sensor sudah diantrekan.');
+    }
+
+    public function updateSensorState(Request $request, string $sensor)
+    {
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+        ]);
+        $enabled = $request->boolean('enabled');
+
+        Cache::forever('sensor-enabled:'.$sensor, $enabled);
+
+        $sensorName = $sensor === 'temperature' ? 'Sensor suhu' : 'Sensor gas';
+
+        return response()->json([
+            'success' => true,
+            'sensor' => $sensor,
+            'enabled' => $enabled,
+            'message' => $sensorName.' '.($enabled ? 'diaktifkan' : 'dinonaktifkan').'. Perangkat menerapkan perubahan saat terhubung.',
+        ], 202);
     }
 }

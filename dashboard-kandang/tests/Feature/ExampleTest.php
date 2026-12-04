@@ -32,6 +32,7 @@ class ExampleTest extends TestCase
         $this->get('/')
             ->assertOk()
             ->assertSee('Baik')
+            ->assertSee('bg-emerald-50')
             ->assertSee('Suhu dan kelembapan berada dalam rentang ideal.');
     }
 
@@ -46,6 +47,7 @@ class ExampleTest extends TestCase
         $this->get('/')
             ->assertOk()
             ->assertSee('Hati-hati')
+            ->assertSee('bg-yellow-50')
             ->assertSee('di luar rentang ideal');
     }
 
@@ -60,6 +62,7 @@ class ExampleTest extends TestCase
         $this->get('/')
             ->assertOk()
             ->assertSee('Bahaya')
+            ->assertSee('bg-red-50')
             ->assertSee('di luar batas aman');
     }
 
@@ -120,5 +123,29 @@ class ExampleTest extends TestCase
         $this->getJson('/api/device/ESP32-KANDANG-001/command')
             ->assertOk()
             ->assertJsonPath('command', null);
+    }
+
+    public function test_dashboard_can_toggle_temperature_and_gas_sensors(): void
+    {
+        $this->postJson('/sensor/temperature/state', ['enabled' => false])
+            ->assertAccepted()
+            ->assertJsonPath('sensor', 'temperature')
+            ->assertJsonPath('enabled', false);
+
+        $this->postJson('/sensor/gas/state', ['enabled' => false])
+            ->assertAccepted()
+            ->assertJsonPath('sensor', 'gas')
+            ->assertJsonPath('enabled', false);
+
+        $this->getJson('/api/device/ESP32-KANDANG-001/command')
+            ->assertOk()
+            ->assertJsonPath('sensors.temperature', false)
+            ->assertJsonPath('sensors.gas', false);
+
+        $this->getJson('/api/device/ESP32-KANDANG-001/status')
+            ->assertOk()
+            ->assertJsonPath('online', true)
+            ->assertJsonPath('sensors.temperature', false)
+            ->assertJsonPath('sensors.gas', false);
     }
 }

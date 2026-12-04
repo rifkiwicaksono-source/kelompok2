@@ -119,12 +119,68 @@
                 </div>
             </section>
 
+            <!-- Sensor Controls -->
+            <section class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="mb-4">
+                    <h3 class="text-lg font-bold">Kontrol Sensor</h3>
+                    <p class="mt-1 text-sm text-slate-500">Aktifkan atau nonaktifkan pembacaan sensor dari dashboard.</p>
+                </div>
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <article class="rounded-xl border border-slate-200 p-4">
+                        <div class="flex items-center justify-between gap-3">
+                            <h4 class="font-semibold">Sensor Suhu (DHT22)</h4>
+                            <span data-sensor-status="temperature"
+                                @class([
+                                    'rounded-full px-3 py-1 text-xs font-semibold',
+                                    'bg-emerald-100 text-emerald-800' => $sensorStates['temperature'],
+                                    'bg-slate-100 text-slate-700' => ! $sensorStates['temperature'],
+                                ])>
+                                {{ $sensorStates['temperature'] ? 'AKTIF' : 'NONAKTIF' }}
+                            </span>
+                        </div>
+                        <p class="mt-2 text-sm text-slate-500">
+                            Jika nonaktif, pembacaan suhu berhenti dan kipas tidak lagi dikendalikan berdasarkan suhu.
+                        </p>
+                        <button type="button" data-sensor-toggle="temperature"
+                            data-enabled="{{ $sensorStates['temperature'] ? 'true' : 'false' }}"
+                            data-url="{{ route('dashboard.sensor.state', 'temperature') }}"
+                            class="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60">
+                            {{ $sensorStates['temperature'] ? 'Matikan sensor suhu' : 'Aktifkan sensor suhu' }}
+                        </button>
+                    </article>
+
+                    <article class="rounded-xl border border-slate-200 p-4">
+                        <div class="flex items-center justify-between gap-3">
+                            <h4 class="font-semibold">Sensor Gas (MQ2)</h4>
+                            <span data-sensor-status="gas"
+                                @class([
+                                    'rounded-full px-3 py-1 text-xs font-semibold',
+                                    'bg-emerald-100 text-emerald-800' => $sensorStates['gas'],
+                                    'bg-slate-100 text-slate-700' => ! $sensorStates['gas'],
+                                ])>
+                                {{ $sensorStates['gas'] ? 'AKTIF' : 'NONAKTIF' }}
+                            </span>
+                        </div>
+                        <p class="mt-2 text-sm text-slate-500">
+                            Jika nonaktif, deteksi gas serta alarm LED dan buzzer tidak berjalan.
+                        </p>
+                        <button type="button" data-sensor-toggle="gas"
+                            data-enabled="{{ $sensorStates['gas'] ? 'true' : 'false' }}"
+                            data-url="{{ route('dashboard.sensor.state', 'gas') }}"
+                            class="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60">
+                            {{ $sensorStates['gas'] ? 'Matikan sensor gas' : 'Aktifkan sensor gas' }}
+                        </button>
+                    </article>
+                </div>
+                <p id="sensor-control-status" class="mt-4 text-sm text-slate-600" role="status" aria-live="polite"></p>
+            </section>
+
             <!-- Coop Condition -->
             <section id="condition-card"
                 @class([
                     'mb-6 rounded-2xl border p-5 shadow-sm',
                     'border-emerald-200 bg-emerald-50' => $condition['level'] === 'good',
-                    'border-amber-200 bg-amber-50' => $condition['level'] === 'caution',
+                    'border-yellow-300 bg-yellow-50' => $condition['level'] === 'caution',
                     'border-red-200 bg-red-50' => $condition['level'] === 'danger',
                     'border-slate-200 bg-white' => $condition['level'] === 'unknown',
                 ])>
@@ -134,7 +190,7 @@
                         <h3 id="condition-label" class="mt-1 text-xl font-bold"
                             @class([
                                 'text-emerald-700' => $condition['level'] === 'good',
-                                'text-amber-700' => $condition['level'] === 'caution',
+                                'text-yellow-800' => $condition['level'] === 'caution',
                                 'text-red-700' => $condition['level'] === 'danger',
                                 'text-slate-600' => $condition['level'] === 'unknown',
                             ])>
@@ -146,7 +202,7 @@
                         @class([
                             'w-fit rounded-full px-4 py-2 text-sm font-semibold',
                             'bg-emerald-100 text-emerald-800' => $condition['level'] === 'good',
-                            'bg-amber-100 text-amber-800' => $condition['level'] === 'caution',
+                            'bg-yellow-200 text-yellow-900' => $condition['level'] === 'caution',
                             'bg-red-100 text-red-800' => $condition['level'] === 'danger',
                             'bg-slate-100 text-slate-700' => $condition['level'] === 'unknown',
                         ])>
@@ -298,6 +354,44 @@
         const sensorTriggerForm = document.getElementById('sensor-trigger-form');
         const sensorTriggerButton = document.getElementById('sensor-trigger-button');
         const sensorTriggerStatus = document.getElementById('sensor-trigger-status');
+        const sensorControlStatus = document.getElementById('sensor-control-status');
+        const sensorToggleButtons = document.querySelectorAll('[data-sensor-toggle]');
+        const csrfToken = sensorTriggerForm.querySelector('input[name="_token"]').value;
+        let currentSensorStates = @json($sensorStates);
+
+        sensorToggleButtons.forEach((button) => {
+            button.addEventListener('click', async () => {
+                const sensor = button.dataset.sensorToggle;
+                const enabled = button.dataset.enabled !== 'true';
+                button.disabled = true;
+                sensorControlStatus.textContent = 'Menyimpan perintah sensor...';
+
+                try {
+                    const response = await fetch(button.dataset.url, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken
+                        },
+                        body: JSON.stringify({ enabled })
+                    });
+                    const result = await response.json();
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Status sensor gagal diubah.');
+                    }
+
+                    currentSensorStates[sensor] = result.enabled;
+                    updateSensorControls(currentSensorStates);
+                    sensorControlStatus.textContent = result.message;
+                } catch (error) {
+                    sensorControlStatus.textContent = error.message || 'Status sensor gagal diubah.';
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        });
 
         sensorTriggerForm.addEventListener('submit', async (event) => {
             event.preventDefault();
@@ -309,7 +403,7 @@
                     method: 'POST',
                     headers: {
                         'Accept': 'application/json',
-                        'X-CSRF-TOKEN': sensorTriggerForm.querySelector('input[name="_token"]').value
+                        'X-CSRF-TOKEN': csrfToken
                     }
                 });
                 const result = await response.json();
@@ -402,9 +496,9 @@
                 badge: 'bg-emerald-100 text-emerald-800'
             },
             caution: {
-                card: 'border-amber-200 bg-amber-50',
-                label: 'text-amber-700',
-                badge: 'bg-amber-100 text-amber-800'
+                card: 'border-yellow-300 bg-yellow-50',
+                label: 'text-yellow-800',
+                badge: 'bg-yellow-200 text-yellow-900'
             },
             danger: {
                 card: 'border-red-200 bg-red-50',
@@ -436,6 +530,7 @@
             totalRecords: document.getElementById('total-records'),
             historyBody: document.getElementById('telemetry-history-body')
         };
+        dashboardElements.sensorControlStatus = sensorControlStatus;
 
         function formatTimestamp(timestamp) {
             const date = new Date(timestamp);
@@ -448,10 +543,17 @@
                 }).format(date);
         }
 
-        function evaluateCondition(telemetry) {
+        function evaluateCondition(telemetry, sensorStates) {
+            if (!sensorStates.temperature) {
+                return {
+                    level: 'unknown',
+                    label: 'Sensor suhu nonaktif',
+                    description: 'Aktifkan sensor suhu untuk menilai kondisi kandang.'
+                };
+            }
+
             if (!telemetry) {
                 return {
-                    online: false,
                     level: 'unknown',
                     label: 'Belum ada data',
                     description: 'Belum ada data sensor untuk menilai kondisi kandang.'
@@ -463,7 +565,6 @@
 
             if (!isOnline) {
                 return {
-                    online: false,
                     level: 'unknown',
                     label: 'Data tidak terbaru',
                     description: 'Data terakhir lebih dari 90 detik. Kondisi kandang saat ini belum dapat dipastikan.'
@@ -475,7 +576,6 @@
 
             if (!Number.isFinite(temperature) || !Number.isFinite(humidity)) {
                 return {
-                    online: false,
                     level: 'unknown',
                     label: 'Data tidak valid',
                     description: 'Pembacaan sensor tidak dapat digunakan untuk menilai kondisi kandang.'
@@ -484,7 +584,6 @@
 
             if (temperature < 18 || temperature > 34 || humidity < 40 || humidity > 80) {
                 return {
-                    online: true,
                     level: 'danger',
                     label: 'Bahaya',
                     description: 'Suhu atau kelembapan berada di luar batas aman. Segera periksa kondisi kandang.'
@@ -493,7 +592,6 @@
 
             if (temperature < 20 || temperature > 30 || humidity < 50 || humidity > 70) {
                 return {
-                    online: true,
                     level: 'caution',
                     label: 'Hati-hati',
                     description: 'Suhu atau kelembapan di luar rentang ideal. Pantau kondisi kandang.'
@@ -501,7 +599,6 @@
             }
 
             return {
-                online: true,
                 level: 'good',
                 label: 'Baik',
                 description: 'Suhu dan kelembapan berada dalam rentang ideal.'
@@ -519,6 +616,30 @@
             dashboardElements.conditionLabel.textContent = condition.label;
             dashboardElements.conditionBadge.textContent = condition.label;
             dashboardElements.conditionDescription.textContent = condition.description;
+        }
+
+        function updateSensorControls(states) {
+            sensorToggleButtons.forEach((button) => {
+                const sensor = button.dataset.sensorToggle;
+                const enabled = Boolean(states[sensor]);
+                const status = document.querySelector(`[data-sensor-status="${sensor}"]`);
+                const sensorName = sensor === 'temperature' ? 'sensor suhu' : 'sensor gas';
+
+                button.dataset.enabled = String(enabled);
+                button.setAttribute('aria-pressed', String(enabled));
+                button.textContent = enabled
+                    ? `Matikan ${sensorName}`
+                    : `Aktifkan ${sensorName}`;
+                button.className =
+                    `mt-4 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60 ${
+                        enabled ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`;
+                status.className =
+                    `rounded-full px-3 py-1 text-xs font-semibold ${
+                        enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'
+                    }`;
+                status.textContent = enabled ? 'AKTIF' : 'NONAKTIF';
+            });
         }
 
         function updateConnection(isOnline, timestamp) {
@@ -545,6 +666,8 @@
                 dashboardElements.latestReceivedAt.textContent = 'Belum ada data';
             }
         }
+
+        updateSensorControls(currentSensorStates);
 
         function updateHistory(records) {
             if (dashboardElements.historyBody.dataset.currentPage !== '1') {
@@ -595,18 +718,29 @@
             isRefreshing = true;
 
             try {
-                const response = await fetch('/api/telemetry', {
-                    headers: { 'Accept': 'application/json' },
-                    cache: 'no-store'
-                });
-                const result = await response.json();
+                const [telemetryResponse, statusResponse] = await Promise.all([
+                    fetch('/api/telemetry', {
+                        headers: { 'Accept': 'application/json' },
+                        cache: 'no-store'
+                    }),
+                    fetch('/api/device/ESP32-KANDANG-001/status', {
+                        headers: { 'Accept': 'application/json' },
+                        cache: 'no-store'
+                    })
+                ]);
+                const [result, deviceStatus] = await Promise.all([
+                    telemetryResponse.json(),
+                    statusResponse.json()
+                ]);
 
-                if (!response.ok || !result.success || !Array.isArray(result.data)) {
+                if (!telemetryResponse.ok || !result.success || !Array.isArray(result.data)
+                    || !statusResponse.ok || !deviceStatus.success || !deviceStatus.sensors) {
                     throw new Error('API telemetry memberikan respons yang tidak valid.');
                 }
 
                 const latest = result.data[0] || null;
-                const condition = evaluateCondition(latest);
+                currentSensorStates = deviceStatus.sensors;
+                const condition = evaluateCondition(latest, currentSensorStates);
 
                 dashboardElements.totalRecords.textContent =
                     new Intl.NumberFormat('id-ID').format(result.total ?? result.data.length);
@@ -615,8 +749,9 @@
                 dashboardElements.humidity.textContent =
                     latest ? Number(latest.humidity).toFixed(1) : '--';
 
-                updateConnection(condition.online, latest?.created_at);
+                updateConnection(deviceStatus.online, latest?.created_at);
                 updateCondition(condition);
+                updateSensorControls(currentSensorStates);
                 updateHistory(result.data);
 
                 const chartData = result.data.slice(0, 20).reverse();

@@ -101,6 +101,8 @@ bool manualFanOn = false;
 bool gasAlarm = false;
 bool dhtError = false;
 bool buzzerActive = false;
+bool temperatureSensorEnabled = true;
+bool gasSensorEnabled = true;
 
 float temperature = 0.0;
 float humidity = 0.0;
@@ -288,6 +290,10 @@ void readPotentiometer() {
 // READ DHT22
 void readDHTSensor() {
 
+    if (!temperatureSensorEnabled) {
+        return;
+    }
+
     float newTemperature = dht.readTemperature();
     float newHumidity = dht.readHumidity();
 
@@ -312,7 +318,7 @@ void readDHTSensor() {
 // UPDATE MQ2 GAS STATUS
 void updateGasStatus() {
 
-    if (!gasCalibrated) {
+    if (!gasSensorEnabled || !gasCalibrated) {
         return;
     }
 
@@ -352,7 +358,7 @@ void controlTemperature() {
     }
 
     // Fail-safe if DHT22 fails.
-    if (dhtError) {
+    if (temperatureSensorEnabled && dhtError) {
 
         fanOn = true;
 
@@ -363,6 +369,13 @@ void controlTemperature() {
     if (currentMode == MANUAL_MODE) {
 
         fanOn = manualFanOn;
+
+        return;
+    }
+
+    if (!temperatureSensorEnabled) {
+
+        fanOn = false;
 
         return;
     }
@@ -516,17 +529,27 @@ void updateLCD() {
         lcd.setCursor(0, 0);
 
         lcd.print("T:");
-        lcd.print(temperature, 1);
+        if (temperatureSensorEnabled) {
+            lcd.print(temperature, 1);
+        } else {
+            lcd.print("OFF");
+        }
         lcd.print("C H:");
-        lcd.print(humidity, 0);
-        lcd.print("%");
+        if (temperatureSensorEnabled) {
+            lcd.print(humidity, 0);
+            lcd.print("%");
+        }
 
         // Page 2: Gas status.
         lcd.setCursor(0, 1);
 
         lcd.print("Gas:");
 
-        if (gasStatus == GAS_NORMAL) {
+        if (!gasSensorEnabled) {
+
+            lcd.print("OFF");
+
+        } else if (gasStatus == GAS_NORMAL) {
 
             lcd.print("NORMAL");
 
@@ -571,14 +594,27 @@ void printSystemStatus() {
     Serial.println();
     Serial.println("========== SENSOR READING ==========");
 
+    Serial.print("Temperature Sensor: ");
+    Serial.println(temperatureSensorEnabled ? "ON" : "OFF");
+
     Serial.print("Temperature : ");
-    Serial.print(temperature);
-    Serial.println(" C");
+    if (temperatureSensorEnabled) {
+        Serial.print(temperature);
+        Serial.println(" C");
+    } else {
+        Serial.println("OFF");
+    }
 
     Serial.print("Humidity    : ");
-    Serial.print(humidity);
-    Serial.println(" %");
+    if (temperatureSensorEnabled) {
+        Serial.print(humidity);
+        Serial.println(" %");
+    } else {
+        Serial.println("OFF");
+    }
 
+    Serial.print("MQ2 Sensor  : ");
+    Serial.println(gasSensorEnabled ? "ON" : "OFF");
     Serial.print("MQ2 ADC     : ");
     Serial.println(gasADC);
 
@@ -605,7 +641,11 @@ void printSystemStatus() {
 
     Serial.print("Gas Status  : ");
 
-    if (gasStatus == GAS_NORMAL) {
+    if (!gasSensorEnabled) {
+
+        Serial.println("NONAKTIF");
+
+    } else if (gasStatus == GAS_NORMAL) {
 
         Serial.println("NORMAL");
 
@@ -693,6 +733,15 @@ void sendTelemetry() {
         return;
     }
 
+    if (!temperatureSensorEnabled) {
+
+        Serial.println(
+            "API skipped: temperature sensor is disabled."
+        );
+
+        return;
+    }
+
     if (dhtError) {
 
         Serial.println(
@@ -766,15 +815,53 @@ void pollSensorCommand() {
 
         String response = http.getString();
 
+        bool nextTemperatureSensorEnabled =
+            response.indexOf("\"temperature\":true") >= 0;
+        bool nextGasSensorEnabled =
+            response.indexOf("\"gas\":true") >= 0;
+
+        if (nextTemperatureSensorEnabled != temperatureSensorEnabled) {
+
+            temperatureSensorEnabled = nextTemperatureSensorEnabled;
+            dhtError = false;
+
+            if (temperatureSensorEnabled) {
+                lastSensorRead = millis() - SENSOR_INTERVAL;
+            }
+
+            Serial.print("Temperature sensor: ");
+            Serial.println(temperatureSensorEnabled ? "ON" : "OFF");
+        }
+
+        if (nextGasSensorEnabled != gasSensorEnabled) {
+
+            gasSensorEnabled = nextGasSensorEnabled;
+
+            if (!gasSensorEnabled) {
+                gasStatus = GAS_NORMAL;
+                gasAlarm = false;
+                gasDelta = 0;
+            }
+
+            lastGasSample = millis();
+
+            Serial.print("Gas sensor: ");
+            Serial.println(gasSensorEnabled ? "ON" : "OFF");
+        }
+
         if (response.indexOf("\"command\":\"trigger_sensor\"") >= 0) {
 
             Serial.println("Dashboard requested a sensor reading.");
 
-            readDHTSensor();
-            updateGasStatus();
+            if (temperatureSensorEnabled) {
+                readDHTSensor();
+                lastSensorRead = millis();
+            }
 
-            lastSensorRead = millis();
-            lastGasSample = millis();
+            if (gasSensorEnabled) {
+                updateGasStatus();
+                lastGasSample = millis();
+            }
 
             controlTemperature();
             updateActuators();
@@ -910,6 +997,7 @@ void loop() {
 
     // 4. Read DHT22 periodically.
     if (
+        temperatureSensorEnabled &&
         currentMillis - lastSensorRead >=
         SENSOR_INTERVAL
     ) {
@@ -921,6 +1009,7 @@ void loop() {
 
     // 5. Read MQ2 periodically.
     if (
+        gasSensorEnabled &&
         currentMillis - lastGasSample >=
         GAS_SAMPLE_INTERVAL
     ) {

@@ -7,9 +7,12 @@ use Illuminate\Support\Facades\Route;
 //     return view('welcome');
 // });
 
-
 Route::get('/', [DashboardController::class, 'index'])
     ->name('dashboard');
 
 Route::post('/sensor/trigger', [DashboardController::class, 'triggerSensor'])
     ->name('dashboard.sensor.trigger');
+
+Route::post('/sensor/{sensor}/state', [DashboardController::class, 'updateSensorState'])
+    ->whereIn('sensor', ['temperature', 'gas'])
+    ->name('dashboard.sensor.state');
