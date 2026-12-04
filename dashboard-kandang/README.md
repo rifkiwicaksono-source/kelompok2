@@ -7,6 +7,25 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Menghubungkan Dashboard dengan Wokwi
+
+1. Jalankan Laravel dari folder `dashboard-kandang`:
+
+   ```powershell
+   php artisan migrate
+   php artisan serve --host=0.0.0.0 --port=8000
+   ```
+
+2. Dari terminal lain, build firmware pada folder `wokwi/smart-coop-iot`:
+
+   ```powershell
+   pio run
+   ```
+
+3. Jalankan simulasi Wokwi menggunakan `wokwi/smart-coop-iot/wokwi.toml`, lalu buka dashboard di `http://localhost:8000`.
+
+Firmware mengirim telemetry ke `http://host.wokwi.internal:8000/api/telemetry`; dashboard mengambil data terbaru dari endpoint yang sama setiap 5 detik. Tombol **Baca Sensor Sekarang** mengantrekan perintah yang diambil ESP32 melalui endpoint command.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
