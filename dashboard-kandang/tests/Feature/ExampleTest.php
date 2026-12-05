@@ -148,4 +148,41 @@ class ExampleTest extends TestCase
             ->assertJsonPath('sensors.temperature', false)
             ->assertJsonPath('sensors.gas', false);
     }
+
+    public function test_dashboard_can_control_the_fan_and_ventilator_as_a_pair(): void
+    {
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Kontrol Kipas + Ventilator')
+            ->assertSee('Manual ON')
+            ->assertSee('Manual OFF');
+
+        $this->postJson('/actuators/control', ['mode' => 'manual_on'])
+            ->assertAccepted()
+            ->assertJsonPath('mode', 'manual_on');
+
+        $this->getJson('/api/device/ESP32-KANDANG-001/command')
+            ->assertOk()
+            ->assertJsonPath('actuator_command', 'manual_on')
+            ->assertJsonPath('actuator_mode', 'manual_on');
+
+        $this->postJson('/actuators/control', ['mode' => 'manual_off'])
+            ->assertAccepted()
+            ->assertJsonPath('mode', 'manual_off')
+            ->assertJsonPath('message', 'Perintah mematikan kipas dan menutup ventilator dikirim. Jika gas berbahaya, keduanya tetap aktif.');
+
+        $this->getJson('/api/device/ESP32-KANDANG-001/command')
+            ->assertOk()
+            ->assertJsonPath('actuator_command', 'manual_off')
+            ->assertJsonPath('actuator_mode', 'manual_off');
+
+        $this->postJson('/actuators/control', ['mode' => 'auto'])
+            ->assertAccepted()
+            ->assertJsonPath('mode', 'auto');
+
+        $this->getJson('/api/device/ESP32-KANDANG-001/command')
+            ->assertOk()
+            ->assertJsonPath('actuator_command', 'auto')
+            ->assertJsonPath('actuator_mode', 'auto');
+    }
 }

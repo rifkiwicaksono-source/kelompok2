@@ -6,6 +6,7 @@
 #include <DHT.h>
 #include <LiquidCrystal_I2C.h>
 #include <ESP32Servo.h>
+#include <string.h>
 
 // WIFI CONFIGURATION
 const char* WIFI_SSID = "Wokwi-GUEST";
@@ -94,6 +95,7 @@ enum OperatingMode {
 };
 
 OperatingMode currentMode = AUTO_MODE;
+String lastRemoteActuatorMode;
 
 bool fanOn = false;
 bool manualFanOn = false;
@@ -798,6 +800,30 @@ void sendTelemetry() {
     http.end();
 }
 
+bool applyRemoteActuatorMode(const String& mode) {
+
+    if (mode == "auto") {
+
+        currentMode = AUTO_MODE;
+
+    } else if (mode == "manual_on") {
+
+        currentMode = MANUAL_MODE;
+        manualFanOn = true;
+
+    } else if (mode == "manual_off") {
+
+        currentMode = MANUAL_MODE;
+        manualFanOn = false;
+
+    } else {
+
+        return false;
+    }
+
+    return true;
+}
+
 // POLL DASHBOARD SENSOR COMMANDS
 void pollSensorCommand() {
 
@@ -814,6 +840,48 @@ void pollSensorCommand() {
     if (httpResponseCode == HTTP_CODE_OK) {
 
         String response = http.getString();
+        bool updateActuatorsNow = false;
+
+        int modeStart = response.indexOf("\"actuator_mode\":\"");
+
+        if (modeStart >= 0) {
+
+            modeStart += strlen("\"actuator_mode\":\"");
+
+            int modeEnd = response.indexOf('"', modeStart);
+            String nextActuatorMode = response.substring(modeStart, modeEnd);
+
+            if (
+                nextActuatorMode != lastRemoteActuatorMode &&
+                applyRemoteActuatorMode(nextActuatorMode)
+            ) {
+
+                lastRemoteActuatorMode = nextActuatorMode;
+                updateActuatorsNow = true;
+
+                Serial.print("Dashboard actuator mode: ");
+                Serial.println(nextActuatorMode);
+            }
+        }
+
+        if (response.indexOf("\"actuator_command\":\"auto\"") >= 0) {
+
+            lastRemoteActuatorMode = "auto";
+            updateActuatorsNow =
+                applyRemoteActuatorMode("auto") || updateActuatorsNow;
+
+        } else if (response.indexOf("\"actuator_command\":\"manual_on\"") >= 0) {
+
+            lastRemoteActuatorMode = "manual_on";
+            updateActuatorsNow =
+                applyRemoteActuatorMode("manual_on") || updateActuatorsNow;
+
+        } else if (response.indexOf("\"actuator_command\":\"manual_off\"") >= 0) {
+
+            lastRemoteActuatorMode = "manual_off";
+            updateActuatorsNow =
+                applyRemoteActuatorMode("manual_off") || updateActuatorsNow;
+        }
 
         bool nextTemperatureSensorEnabled =
             response.indexOf("\"temperature\":true") >= 0;
@@ -863,9 +931,13 @@ void pollSensorCommand() {
                 lastGasSample = millis();
             }
 
+            updateActuatorsNow = true;
+            sendTelemetry();
+        }
+
+        if (updateActuatorsNow) {
             controlTemperature();
             updateActuators();
-            sendTelemetry();
         }
 
     } else {

@@ -17,6 +17,7 @@ class DashboardController extends Controller
             'temperature' => (bool) Cache::get('sensor-enabled:temperature', true),
             'gas' => (bool) Cache::get('sensor-enabled:gas', true),
         ];
+        $actuatorMode = Cache::get('actuator-mode:'.self::DEVICE_ID, 'auto');
         $lastSeen = Cache::get('device-last-seen:'.self::DEVICE_ID);
         $isOnline = ($lastSeen !== null && now()->timestamp - (int) $lastSeen <= 90)
             || ($latestTelemetry && $latestTelemetry->created_at->gt(now()->subSeconds(90)));
@@ -87,6 +88,7 @@ class DashboardController extends Controller
             'latestTelemetry',
             'isOnline',
             'sensorStates',
+            'actuatorMode',
             'condition',
             'totalTelemetry',
             'history',
@@ -128,6 +130,33 @@ class DashboardController extends Controller
             'sensor' => $sensor,
             'enabled' => $enabled,
             'message' => $sensorName.' '.($enabled ? 'diaktifkan' : 'dinonaktifkan').'. Perangkat menerapkan perubahan saat terhubung.',
+        ], 202);
+    }
+
+    public function controlActuators(Request $request)
+    {
+        $validated = $request->validate([
+            'mode' => ['required', 'in:auto,manual_on,manual_off'],
+        ]);
+        $mode = $validated['mode'];
+
+        Cache::forever('actuator-mode:'.self::DEVICE_ID, $mode);
+        Cache::put(
+            'actuator-command:'.self::DEVICE_ID,
+            $mode,
+            now()->addMinutes(5)
+        );
+
+        $message = match ($mode) {
+            'auto' => 'Perintah mode otomatis dikirim.',
+            'manual_on' => 'Perintah menyalakan kipas dan membuka ventilator dikirim. Bahaya gas tetap memaksa keduanya aktif.',
+            'manual_off' => 'Perintah mematikan kipas dan menutup ventilator dikirim. Jika gas berbahaya, keduanya tetap aktif.',
+        };
+
+        return response()->json([
+            'success' => true,
+            'mode' => $mode,
+            'message' => $message,
         ], 202);
     }
 }

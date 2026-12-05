@@ -18,10 +18,13 @@ class DeviceCommandController extends Controller
         $command = Cache::pull('sensor-trigger:'.$deviceId)
             ? 'trigger_sensor'
             : null;
+        $actuatorCommand = Cache::pull('actuator-command:'.$deviceId);
 
         return response()->json([
             'success' => true,
             'command' => $command,
+            'actuator_command' => $actuatorCommand,
+            'actuator_mode' => Cache::get('actuator-mode:'.$deviceId, 'auto'),
             'sensors' => $this->sensorStates(),
         ]);
     }
@@ -33,6 +36,7 @@ class DeviceCommandController extends Controller
         return response()->json([
             'success' => true,
             'online' => $lastSeen !== null && now()->timestamp - (int) $lastSeen <= 90,
+            'actuator_mode' => Cache::get('actuator-mode:'.$deviceId, 'auto'),
             'sensors' => $this->sensorStates(),
         ]);
     }

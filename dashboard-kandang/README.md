@@ -28,6 +28,8 @@ Firmware mengirim telemetry ke `http://host.wokwi.internal:8000/api/telemetry`; 
 
 Sakelar **Kontrol Sensor** dapat menghentikan atau melanjutkan pembacaan DHT22 dan MQ2 secara terpisah. Ini menonaktifkan pembacaan di firmware, bukan memutus daya fisik sensor. Saat MQ2 nonaktif, peringatan gas dan buzzer juga nonaktif; saat DHT22 nonaktif, kontrol kipas berdasarkan suhu dihentikan.
 
+Kontrol kipas dan ventilator tersedia sebagai pasangan: **Otomatis**, **Manual ON**, atau **Manual OFF**. Jika MQ2 mendeteksi bahaya gas, firmware tetap memaksa kipas menyala dan ventilator terbuka.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

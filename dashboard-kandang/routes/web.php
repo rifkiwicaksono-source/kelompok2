@@ -16,3 +16,6 @@ Route::post('/sensor/trigger', [DashboardController::class, 'triggerSensor'])
 Route::post('/sensor/{sensor}/state', [DashboardController::class, 'updateSensorState'])
     ->whereIn('sensor', ['temperature', 'gas'])
     ->name('dashboard.sensor.state');
+
+Route::post('/actuators/control', [DashboardController::class, 'controlActuators'])
+    ->name('dashboard.actuators.control');

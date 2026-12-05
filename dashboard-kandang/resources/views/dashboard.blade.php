@@ -175,6 +175,40 @@
                 <p id="sensor-control-status" class="mt-4 text-sm text-slate-600" role="status" aria-live="polite"></p>
             </section>
 
+            <!-- Paired Actuator Controls -->
+            <section class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="mb-4">
+                    <h3 class="text-lg font-bold">Kontrol Kipas + Ventilator</h3>
+                    <p class="mt-1 text-sm text-slate-500">
+                        Kipas dan ventilator dikendalikan bersamaan. Mode otomatis mengikuti kondisi suhu.
+                    </p>
+                    <p class="mt-2 text-sm font-medium text-red-700">
+                        Peringatan gas berbahaya tetap memaksa kipas ON dan ventilator OPEN, termasuk pada mode Manual OFF.
+                    </p>
+                </div>
+                <div class="flex flex-wrap gap-3">
+                    <button type="button" data-actuator-mode="auto"
+                        data-url="{{ route('dashboard.actuators.control') }}" aria-pressed="{{ $actuatorMode === 'auto' ? 'true' : 'false' }}"
+                        class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">
+                        Otomatis
+                    </button>
+                    <button type="button" data-actuator-mode="manual_on"
+                        data-url="{{ route('dashboard.actuators.control') }}" aria-pressed="{{ $actuatorMode === 'manual_on' ? 'true' : 'false' }}"
+                        class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">
+                        Manual ON
+                    </button>
+                    <button type="button" data-actuator-mode="manual_off"
+                        data-url="{{ route('dashboard.actuators.control') }}" aria-pressed="{{ $actuatorMode === 'manual_off' ? 'true' : 'false' }}"
+                        class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">
+                        Manual OFF
+                    </button>
+                </div>
+                <p id="actuator-mode-state" class="mt-3 text-sm text-slate-600">
+                    Perintah dashboard terakhir: {{ strtoupper(str_replace('_', ' ', $actuatorMode)) }}
+                </p>
+                <p id="actuator-control-status" class="mt-1 text-sm text-slate-500" role="status" aria-live="polite"></p>
+            </section>
+
             <!-- Coop Condition -->
             <section id="condition-card"
                 @class([
@@ -356,8 +390,50 @@
         const sensorTriggerStatus = document.getElementById('sensor-trigger-status');
         const sensorControlStatus = document.getElementById('sensor-control-status');
         const sensorToggleButtons = document.querySelectorAll('[data-sensor-toggle]');
+        const actuatorControlStatus = document.getElementById('actuator-control-status');
+        const actuatorModeState = document.getElementById('actuator-mode-state');
+        const actuatorModeButtons = document.querySelectorAll('[data-actuator-mode]');
         const csrfToken = sensorTriggerForm.querySelector('input[name="_token"]').value;
         let currentSensorStates = @json($sensorStates);
+        let currentActuatorMode = @json($actuatorMode);
+
+        actuatorModeButtons.forEach((button) => {
+            button.addEventListener('click', async () => {
+                actuatorModeButtons.forEach((control) => {
+                    control.disabled = true;
+                });
+                actuatorControlStatus.textContent = 'Mengirim perintah ke perangkat...';
+
+                try {
+                    const response = await fetch(button.dataset.url, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken
+                        },
+                        body: JSON.stringify({ mode: button.dataset.actuatorMode })
+                    });
+                    const result = await response.json();
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Perintah aktuator gagal dikirim.');
+                    }
+
+                    currentActuatorMode = result.mode;
+                    updateActuatorControls(currentActuatorMode);
+                    actuatorControlStatus.textContent = result.message;
+                    refreshDashboardTelemetry();
+                } catch (error) {
+                    actuatorControlStatus.textContent =
+                        error.message || 'Perintah aktuator gagal dikirim.';
+                } finally {
+                    actuatorModeButtons.forEach((control) => {
+                        control.disabled = false;
+                    });
+                }
+            });
+        });
 
         sensorToggleButtons.forEach((button) => {
             button.addEventListener('click', async () => {
@@ -642,6 +718,33 @@
             });
         }
 
+        function updateActuatorControls(mode) {
+            const labels = {
+                auto: 'Otomatis',
+                manual_on: 'Manual ON — kipas menyala, ventilator terbuka',
+                manual_off: 'Manual OFF — kipas mati, ventilator tertutup'
+            };
+            const activeStyles = {
+                auto: 'bg-blue-600 hover:bg-blue-700',
+                manual_on: 'bg-emerald-600 hover:bg-emerald-700',
+                manual_off: 'bg-slate-700 hover:bg-slate-800'
+            };
+
+            actuatorModeButtons.forEach((button) => {
+                const active = button.dataset.actuatorMode === mode;
+                button.setAttribute('aria-pressed', String(active));
+                button.className =
+                    `rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60 ${
+                        active
+                            ? activeStyles[mode]
+                            : 'bg-slate-900 hover:bg-slate-700'
+                    }`;
+            });
+
+            actuatorModeState.textContent =
+                `Perintah dashboard terakhir: ${labels[mode] || 'Otomatis'}`;
+        }
+
         function updateConnection(isOnline, timestamp) {
             dashboardElements.sidebarDot.className =
                 `w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-red-400'}`;
@@ -668,6 +771,7 @@
         }
 
         updateSensorControls(currentSensorStates);
+        updateActuatorControls(currentActuatorMode);
 
         function updateHistory(records) {
             if (dashboardElements.historyBody.dataset.currentPage !== '1') {
@@ -734,12 +838,14 @@
                 ]);
 
                 if (!telemetryResponse.ok || !result.success || !Array.isArray(result.data)
-                    || !statusResponse.ok || !deviceStatus.success || !deviceStatus.sensors) {
+                    || !statusResponse.ok || !deviceStatus.success || !deviceStatus.sensors
+                    || typeof deviceStatus.actuator_mode !== 'string') {
                     throw new Error('API telemetry memberikan respons yang tidak valid.');
                 }
 
                 const latest = result.data[0] || null;
                 currentSensorStates = deviceStatus.sensors;
+                currentActuatorMode = deviceStatus.actuator_mode;
                 const condition = evaluateCondition(latest, currentSensorStates);
 
                 dashboardElements.totalRecords.textContent =
@@ -752,6 +858,7 @@
                 updateConnection(deviceStatus.online, latest?.created_at);
                 updateCondition(condition);
                 updateSensorControls(currentSensorStates);
+                updateActuatorControls(currentActuatorMode);
                 updateHistory(result.data);
 
                 const chartData = result.data.slice(0, 20).reverse();
